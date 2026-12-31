@@ -66,6 +66,14 @@ export function getFirebaseErrorMessage(err: unknown): string {
       return 'This link has expired. Please request a new reset or verification email.';
     case 'auth/invalid-action-code':
       return 'This link is invalid or has already been used.';
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before completing. Please try again.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not yet authorized in Firebase Console. Add it under Authentication → Settings → Authorized domains.';
+    case 'auth/operation-not-allowed':
+      return 'This sign-in method is not enabled yet in Firebase Console (Authentication → Sign-in method).';
     case 'permission-denied':
       return 'You do not have permission to perform this action.';
     case 'unauthenticated':

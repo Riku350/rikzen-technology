@@ -13,6 +13,7 @@ import {
   Phone,
 } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { PageMeta } from '../components/PageMeta';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -22,7 +23,7 @@ import {
 } from '../lib/validation';
 
 export function SignupPage() {
-  const { signup, isConfigured } = useAuth();
+  const { signup, loginWithGoogle, isConfigured } = useAuth();
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState('');
@@ -36,7 +37,21 @@ export function SignupPage() {
   const [showConfirm, setShowConfirm] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleSignup = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await loginWithGoogle();
+      navigate('/dashboard', { replace: true });
+    } catch (err) {
+      setError(getFirebaseErrorMessage(err));
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const strength = getPasswordStrength(password);
 
@@ -105,6 +120,20 @@ export function SignupPage() {
             <span>{error}</span>
           </div>
         )}
+
+        <div className="space-y-3.5">
+          <GoogleSignInButton
+            onClick={handleGoogleSignup}
+            loading={googleLoading}
+            disabled={!isConfigured || submitting}
+            label="Sign up with Google (Gmail)"
+          />
+          <div className="flex items-center gap-3 text-[11px] font-medium text-[#5A6B85] dark:text-slate-400">
+            <span className="h-px flex-1 bg-[#172B4D]/10 dark:bg-white/10" />
+            <span>or create with email</span>
+            <span className="h-px flex-1 bg-[#172B4D]/10 dark:bg-white/10" />
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
           <div>

@@ -2,12 +2,13 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Eye, EyeOff, Loader2, AlertCircle, LogIn, Mail, Lock, ArrowRight } from 'lucide-react';
 import { AuthShell } from '../components/AuthShell';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { PageMeta } from '../components/PageMeta';
 import { useAuth } from '../context/AuthContext';
 import { loginSchema, getFirebaseErrorMessage } from '../lib/validation';
 
 export function LoginPage() {
-  const { login, isConfigured } = useAuth();
+  const { login, loginWithGoogle, isConfigured } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string })?.from || '/dashboard';
@@ -17,7 +18,21 @@ export function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleGoogleLogin = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await loginWithGoogle();
+      navigate(from, { replace: true });
+    } catch (err) {
+      setError(getFirebaseErrorMessage(err));
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,6 +83,20 @@ export function LoginPage() {
             <span>{error}</span>
           </div>
         )}
+
+        <div className="space-y-4">
+          <GoogleSignInButton
+            onClick={handleGoogleLogin}
+            loading={googleLoading}
+            disabled={!isConfigured || submitting}
+            label="Continue with Google (Gmail)"
+          />
+          <div className="flex items-center gap-3 text-[11px] font-medium text-[#5A6B85] dark:text-slate-400">
+            <span className="h-px flex-1 bg-[#172B4D]/10 dark:bg-white/10" />
+            <span>or sign in with email</span>
+            <span className="h-px flex-1 bg-[#172B4D]/10 dark:bg-white/10" />
+          </div>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>

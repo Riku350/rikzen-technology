@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, type React
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut,
   onAuthStateChanged,
   sendEmailVerification,
@@ -16,7 +17,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, isFirebaseConfigured } from '../lib/firebase';
+import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { AUTHORIZED_ADMIN_EMAIL } from '../lib/constants';
 import { fetchUserProfile, verifyAndSyncAdminRole, requestWelcomeNotification } from '../lib/firestore';
 import { sanitizePlainText, normalizeWhatsAppDigits } from '../lib/validation';
@@ -39,6 +40,7 @@ interface AuthContextValue {
   adminChecking: boolean;
   isConfigured: boolean;
   login: (email: string, password: string, rememberMe: boolean) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   signup: (input: SignupInput) => Promise<void>;
   logout: () => Promise<void>;
   resendVerification: () => Promise<void>;
@@ -150,6 +152,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setProfile(userProfile);
     }
+    await checkAdminAuthorization(cred.user);
+  }, [checkAdminAuthorization]);
+
+  const loginWithGoogle = useCallback(async () => {
+    if (!auth || !googleProvider) {
+      throw new Error('Firebase is not configured yet.');
+    }
+    await setPersistence(auth, browserLocalPersistence);
+    const cred = await signInWithPopup(auth, googleProvider);
+
+    if (db) {
+      const existing = await fetchUserProfile(cred.user.uid);
+      if (existing) {
+        if (existing.disabled) {
+          await signOut(auth);
+          throw new Error('This account has been disabled by an administrator.');
+        }
+        setProfile(existing);
+      } else {
+        // Create Firestore profile on first Google Sign-In (never stores passwords!)
+        const cleanName = sanitizePlainText(
+          cred.user.displayName || cred.user.email?.split('@')[0] || 'User'
+        ).slice(0, 100);
+        const userDoc = {
+          uid: cred.user.uid,
+          fullName: cleanName.length >= 2 ? cleanName : 'User',
+          email: cred.user.email || '',
+          whatsappNumber: '',
+          whatsappConsent: false,
+          acceptedTerms: true,
+          role: 'user' as const,
+          disabled: false,
+          emailVerified: Boolean(cred.user.emailVerified),
+          welcomeNotificationStatus: 'pending' as const,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'users', cred.user.uid), userDoc);
+        setProfile({ ...userDoc, createdAt: new Date(), updatedAt: new Date() });
+      }
+    }
+
     await checkAdminAuthorization(cred.user);
   }, [checkAdminAuthorization]);
 
@@ -267,6 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         adminChecking,
         isConfigured: isFirebaseConfigured,
         login,
+        loginWithGoogle,
         signup,
         logout,
         resendVerification,
