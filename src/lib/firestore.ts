@@ -254,6 +254,48 @@ export async function verifyAndSyncAdminRole(): Promise<boolean> {
   }
 }
 
+export async function sendEmailOtpCode(): Promise<{ status: string; expiresInMinutes?: number }> {
+  if (!functionsClient) throw new Error('Cloud Functions not initialized yet.');
+  const fn = httpsCallable<Record<string, never>, { status: string; expiresInMinutes?: number }>(
+    functionsClient,
+    'sendEmailOtp'
+  );
+  const res = await fn({});
+  return res.data;
+}
+
+export async function verifyEmailOtpCode(code: string): Promise<{
+  verified: boolean;
+  welcomeEmail?: string;
+}> {
+  if (!functionsClient) throw new Error('Cloud Functions not initialized yet.');
+  const fn = httpsCallable<
+    { code: string; siteUrl: string },
+    { verified: boolean; welcomeEmail?: string }
+  >(functionsClient, 'verifyEmailOtp');
+  const siteUrl = import.meta.env.VITE_PUBLIC_SITE_URL?.trim() || window.location.origin;
+  const res = await fn({ code, siteUrl });
+  return res.data;
+}
+
+export async function requestWelcomeEmail(): Promise<{
+  status: 'sent' | 'skipped' | 'failed';
+  reason?: string;
+}> {
+  if (!functionsClient) return { status: 'skipped', reason: 'Functions unavailable' };
+  try {
+    const fn = httpsCallable<
+      { siteUrl: string },
+      { status: 'sent' | 'skipped' | 'failed'; reason?: string }
+    >(functionsClient, 'sendWelcomeEmail');
+    const siteUrl = import.meta.env.VITE_PUBLIC_SITE_URL?.trim() || window.location.origin;
+    const res = await fn({ siteUrl });
+    return res.data;
+  } catch (err) {
+    return { status: 'skipped', reason: err instanceof Error ? err.message : 'Not configured' };
+  }
+}
+
 export async function requestWelcomeNotification(): Promise<{
   status: 'sent' | 'skipped' | 'failed';
   reason?: string;

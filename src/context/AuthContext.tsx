@@ -19,7 +19,12 @@ import {
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, googleProvider, isFirebaseConfigured } from '../lib/firebase';
 import { AUTHORIZED_ADMIN_EMAIL } from '../lib/constants';
-import { fetchUserProfile, verifyAndSyncAdminRole, requestWelcomeNotification } from '../lib/firestore';
+import {
+  fetchUserProfile,
+  verifyAndSyncAdminRole,
+  requestWelcomeNotification,
+  requestWelcomeEmail,
+} from '../lib/firestore';
 import { sanitizePlainText, normalizeWhatsAppDigits } from '../lib/validation';
 import type { UserProfile } from '../types';
 
@@ -191,6 +196,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         await setDoc(doc(db, 'users', cred.user.uid), userDoc);
         setProfile({ ...userDoc, createdAt: new Date(), updatedAt: new Date() });
+
+        // Send branded Congratulations Welcome Email once (safe non-blocking; skipped if SMTP not set)
+        if (cred.user.emailVerified) {
+          requestWelcomeEmail().catch(() => undefined);
+        }
       }
     }
 
@@ -273,9 +283,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Ignore if disabled or restricted
       }
 
-      // Attempt official server-side WhatsApp welcome notification AFTER verified signup
-      // (deduplicated on server; only sends if user consented & admin enabled Cloud API)
-      await requestWelcomeNotification();
+      // Attempt official server-side WhatsApp & Email welcome notifications AFTER verified signup
+      // (both deduplicated on server; safely skipped if secrets/settings aren't enabled)
+      await Promise.allSettled([requestWelcomeNotification(), requestWelcomeEmail()]);
     }
 
     await Promise.all([loadProfile(updated), checkAdminAuthorization(updated)]);

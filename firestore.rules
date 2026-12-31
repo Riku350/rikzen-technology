@@ -25,6 +25,7 @@ rules_version = '2';
 //   - disabled: bool (required, false only on create, immutable by owner, admin can toggle)
 //   - emailVerified: bool (required; UI display mirror only - never trusted for authz)
 //   - welcomeNotificationStatus: string (optional: 'pending'|'sent'|'skipped'|'failed')
+//   - welcomeEmailSent: bool (optional, strictly server/Admin SDK write only)
 //   - createdAt: timestamp (required, immutable, recent on create)
 //   - updatedAt: timestamp (required, recent on owner create/update)
 // Forbidden keys: password, passwordHash, confirmPassword, pass, pwd
@@ -137,6 +138,11 @@ rules_version = '2';
 //   - metadata: map (optional, max 10 keys)
 //   - createdAt: timestamp (required, recent)
 // Access: Admin read, admin create (or Admin SDK), immutable (update/delete denied).
+//
+// Collection: email_otps
+// Document ID: {uid}
+// Fields: Server-managed hashed email OTP records (never accessible to clients).
+// Access: Strictly denied for all client reads/writes (Admin SDK / Cloud Functions only).
 //
 // ===============================================================
 
@@ -402,7 +408,7 @@ service cloud.firestore {
         && hasOnlyAllowedFields(data, [
           'uid', 'fullName', 'email', 'whatsappNumber', 'whatsappConsent',
           'acceptedTerms', 'role', 'disabled', 'emailVerified',
-          'welcomeNotificationStatus', 'createdAt', 'updatedAt'
+          'welcomeNotificationStatus', 'welcomeEmailSent', 'createdAt', 'updatedAt'
         ])
         && hasRequiredFields(data, [
           'uid', 'fullName', 'email', 'whatsappConsent', 'acceptedTerms',
@@ -421,6 +427,7 @@ service cloud.firestore {
           !('welcomeNotificationStatus' in data)
           || data.welcomeNotificationStatus in ['pending', 'sent', 'skipped', 'failed']
         )
+        && (!('welcomeEmailSent' in data) || data.welcomeEmailSent is bool)
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
     }
@@ -654,6 +661,11 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
+    // Email OTP hashes: strictly server-only (Admin SDK / Cloud Functions only)
+    match /email_otps/{uid} {
+      allow read, write: if false;
+    }
+
     // User profiles: strict PII protection, no self-escalation, no passwords
     match /users/{uid} {
       allow read: if isOwner(uid) || isAdmin();
@@ -667,6 +679,7 @@ service cloud.firestore {
           !('welcomeNotificationStatus' in request.resource.data)
           || request.resource.data.welcomeNotificationStatus in ['pending', 'skipped']
         )
+        && !('welcomeEmailSent' in request.resource.data)
         && isValidRecentTimestamp(request.resource.data.createdAt)
         && isValidRecentTimestamp(request.resource.data.updatedAt)
         && isValidUser(request.resource.data, uid);
@@ -682,7 +695,7 @@ service cloud.firestore {
             ])
             && areImmutableFieldsUnchanged([
               'uid', 'email', 'role', 'disabled', 'acceptedTerms',
-              'welcomeNotificationStatus', 'createdAt'
+              'welcomeNotificationStatus', 'welcomeEmailSent', 'createdAt'
             ])
             && isValidRecentTimestamp(request.resource.data.updatedAt)
           )
@@ -695,7 +708,7 @@ service cloud.firestore {
             && areImmutableFieldsUnchanged([
               'uid', 'fullName', 'email', 'whatsappNumber', 'whatsappConsent',
               'acceptedTerms', 'role', 'emailVerified', 'welcomeNotificationStatus',
-              'createdAt'
+              'welcomeEmailSent', 'createdAt'
             ])
             && isValidTimestamp(request.resource.data.updatedAt)
           )
