@@ -56,10 +56,12 @@ function createSmtpTransporter() {
   const pass = SMTP_PASS.value()?.trim();
   if (!host || !user || !pass) return null;
 
+  // Brevo recommends STARTTLS on port 587; Gmail/Resend work seamlessly on SSL port 465.
+  const isBrevo = host.toLowerCase().includes('brevo.com');
   return nodemailer.createTransport({
     host,
-    port: 465,
-    secure: true,
+    port: isBrevo ? 587 : 465,
+    secure: !isBrevo,
     auth: { user, pass },
   });
 }
