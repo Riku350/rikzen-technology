@@ -1,0 +1,815 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model - RIKZEN TECHNOLOGY
+// ===============================================================
+//
+// Collection: admin_roles
+// Document ID: {uid}
+// Fields:
+//   - active: bool (required) - Whether this user currently holds admin privileges
+//   - email: string (optional) - Authorized admin email (informational only)
+//   - grantedAt: timestamp (optional) - When admin role was granted
+// Access: Owner or admin read; strictly server/Admin SDK write only (no client writes).
+//
+// Collection: users
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required, immutable, == doc uid)
+//   - fullName: string (required, 2..100 chars)
+//   - email: string (required, valid email, immutable by owner, == auth token email on create)
+//   - whatsappNumber: string | null (optional, valid phone format or empty, max 20 chars)
+//   - whatsappConsent: bool (required)
+//   - acceptedTerms: bool (required, must be true on create, immutable by owner)
+//   - role: string (required, 'user' only on create, immutable by owner)
+//   - disabled: bool (required, false only on create, immutable by owner, admin can toggle)
+//   - emailVerified: bool (required; UI display mirror only - never trusted for authz)
+//   - welcomeNotificationStatus: string (optional: 'pending'|'sent'|'skipped'|'failed')
+//   - createdAt: timestamp (required, immutable, recent on create)
+//   - updatedAt: timestamp (required, recent on owner create/update)
+// Forbidden keys: password, passwordHash, confirmPassword, pass, pwd
+//
+// Collection: projects
+// Document ID: {projectId}
+// Fields:
+//   - title: string (required, 2..150 chars)
+//   - description: string (required, 10..5000 chars)
+//   - category: string (required, 2..80 chars)
+//   - technologies: list<string> (required, max 20 items, each 1..60 chars)
+//   - imageUrls: list<string> (required, max 15 items, each valid http/https URL)
+//   - videoUrl: string | null (optional, valid http/https URL or empty)
+//   - liveUrl: string | null (optional, valid http/https URL or empty)
+//   - repoUrl: string | null (optional, valid http/https URL or empty)
+//   - featured: bool (required)
+//   - published: bool (required)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: products
+// Document ID: {productId}
+// Fields:
+//   - name: string (required, 2..100 chars)
+//   - description: string (required, 5..2000 chars)
+//   - status: string (required, 'Live'|'Development'|'Coming Soon')
+//   - slug: string (optional, 1..80 chars)
+//   - tagline: string (optional, 0..200 chars)
+//   - category: string (optional, 0..80 chars)
+//   - features: list<string> (optional, max 15 items, each 1..120 chars)
+//   - icon: string (optional, 0..60 chars)
+//   - iconName: string (optional, 0..60 chars)
+//   - accentColor: string (optional, 'blue'|'lavender'|'mint'|'navy')
+//   - logoUrl: string | null (optional, valid http/https URL or empty)
+//   - imageUrl: string | null (optional, valid http/https URL or empty)
+//   - liveUrl: string | null (optional, valid http/https URL or empty)
+//   - order: number (optional, 0..1000)
+//   - featured: bool (optional)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: services
+// Document ID: {serviceId}
+// Fields:
+//   - title: string (required, 2..120 chars)
+//   - description: string (required, 5..3000 chars)
+//   - slug: string (optional, 1..80 chars)
+//   - shortDescription: string (optional, 0..300 chars)
+//   - category: string (optional, 0..80 chars)
+//   - icon: string (optional, 0..60 chars)
+//   - iconName: string (optional, 0..60 chars)
+//   - features: list<string> (optional, max 15 items, each 1..150 chars)
+//   - deliverables: list<string> (optional, max 15 items, each 1..150 chars)
+//   - order: number (optional, 0..1000)
+//   - published: bool (optional)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: testimonials
+// Document ID: {testimonialId}
+// Fields:
+//   - authorName / name: string (one required, 2..100 chars)
+//   - quote: string (required, 5..1500 chars)
+//   - published: bool (required)
+//   - authorRole / role: string (optional, 0..100 chars)
+//   - company: string (optional, 0..100 chars)
+//   - rating: int (optional, 1..5)
+//   - avatarUrl: string | null (optional, valid http/https URL or empty)
+//   - projectTitle: string (optional, 0..120 chars)
+//   - order: number (optional, 0..1000)
+//   - createdAt: timestamp (required, immutable)
+//   - updatedAt: timestamp (required)
+//
+// Collection: enquiries
+// Document ID: {enquiryId}
+// Fields:
+//   - name: string (required, 2..100 chars, immutable)
+//   - email: string (required, valid email, immutable)
+//   - company: string | null (optional, 0..120 chars, immutable)
+//   - whatsappNumber: string | null (optional, valid phone or empty, immutable)
+//   - service: string (required, 1..120 chars, immutable)
+//   - type: string (required, 'contact'|'project', immutable)
+//   - message: string (required, 10..3000 chars, immutable)
+//   - status: string (required, 'pending' on create; admin can set 'pending'|'contacted'|'completed')
+//   - userId: string | null (required, == auth.uid if signed in, null if signed out, immutable)
+//   - adminNotes: string | null (admin update only, 0..2000 chars)
+//   - createdAt: timestamp (required, recent on create, immutable)
+//   - updatedAt: timestamp (required, recent on create)
+//
+// Collection: notifications
+// Document ID: {notificationId}
+// Fields: Server-generated WhatsApp welcome notification logs (must include userId).
+// Access: Admin or owning user read only; client writes strictly denied (Admin SDK only).
+//
+// Collection: settings
+// Document IDs:
+//   - site: Public CMS configuration (public read, admin write, no deletes)
+//   - notifications: Non-secret WhatsApp config flags ONLY (admin read/write, no deletes, no secrets)
+//   - Any other docId: Admin read only, client writes denied
+//
+// Collection: activity_logs
+// Document ID: {logId}
+// Fields:
+//   - action: string (required, 2..80 chars)
+//   - entityType: string (required, 2..60 chars)
+//   - entityId: string | null (optional, 0..128 chars)
+//   - actorUid: string (required, == auth.uid on client create)
+//   - actorEmail: string | null (optional, valid email, == auth.token.email if present)
+//   - summary: string (optional, 0..500 chars)
+//   - metadata: map (optional, max 10 keys)
+//   - createdAt: timestamp (required, recent)
+// Access: Admin read, admin create (or Admin SDK), immutable (update/delete denied).
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Strict server-controlled admin check:
+    // Requires verified email matching the authorized admin account
+    // AND either the `admin == true` custom claim OR an active admin_roles doc.
+    // Never trusts client-writable profile fields.
+    function isAdmin() {
+      return isAuthenticated()
+        && ('email_verified' in request.auth.token && request.auth.token.email_verified == true)
+        && ('email' in request.auth.token && request.auth.token.email == 'godrikuop@gmail.com')
+        && (
+          ('admin' in request.auth.token && request.auth.token.admin == true)
+          || (
+            exists(/databases/$(database)/documents/admin_roles/$(request.auth.uid))
+            && get(/databases/$(database)/documents/admin_roles/$(request.auth.uid)).data.get('active', false) == true
+          )
+        );
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function hasNoPasswordFields(data) {
+      return !data.keys().hasAny(['password', 'passwordHash', 'confirmPassword', 'pass', 'pwd']);
+    }
+
+    function hasNoSecretFields(data) {
+      return !data.keys().hasAny([
+        'apiKey', 'apiToken', 'accessToken', 'token', 'secret',
+        'password', 'passwordHash', 'webhookSecret', 'authToken',
+        'clientSecret', 'privateKey', 'bearerToken'
+      ]);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data)
+        || data[field] == null
+        || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidUrl(url) {
+      return url is string
+        && url.size() >= 8
+        && url.size() <= 2048
+        && url.matches('^https?://[^\\s]+$');
+    }
+
+    function isValidOptionalUrl(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && (data[field] == '' || isValidUrl(data[field])));
+    }
+
+    function isValidPhone(phone) {
+      return phone is string
+        && phone.size() >= 7
+        && phone.size() <= 20
+        && phone.matches('^\\+?[0-9\\s()-]{7,20}$');
+    }
+
+    function isValidOptionalPhone(data, field) {
+      return !(field in data)
+        || data[field] == null
+        || data[field] == ''
+        || isValidPhone(data[field]);
+    }
+
+    function isValidTimestamp(val) {
+      return val is timestamp;
+    }
+
+    function isValidRecentTimestamp(val) {
+      return val is timestamp
+        && val >= request.time - duration.value(10, 'm')
+        && val <= request.time + duration.value(5, 'm');
+    }
+
+    function isValidOrder(data) {
+      return !('order' in data)
+        || (data.order is number && data.order >= 0 && data.order <= 1000);
+    }
+
+    function isValidStringItem(list, idx, minLen, maxLen) {
+      return list.size() <= idx || isValidString(list[idx], minLen, maxLen);
+    }
+
+    function isValidStringList15(list, minLen, maxLen) {
+      return list is list && list.size() <= 15
+        && isValidStringItem(list, 0, minLen, maxLen)
+        && isValidStringItem(list, 1, minLen, maxLen)
+        && isValidStringItem(list, 2, minLen, maxLen)
+        && isValidStringItem(list, 3, minLen, maxLen)
+        && isValidStringItem(list, 4, minLen, maxLen)
+        && isValidStringItem(list, 5, minLen, maxLen)
+        && isValidStringItem(list, 6, minLen, maxLen)
+        && isValidStringItem(list, 7, minLen, maxLen)
+        && isValidStringItem(list, 8, minLen, maxLen)
+        && isValidStringItem(list, 9, minLen, maxLen)
+        && isValidStringItem(list, 10, minLen, maxLen)
+        && isValidStringItem(list, 11, minLen, maxLen)
+        && isValidStringItem(list, 12, minLen, maxLen)
+        && isValidStringItem(list, 13, minLen, maxLen)
+        && isValidStringItem(list, 14, minLen, maxLen);
+    }
+
+    function isValidStringList20(list, minLen, maxLen) {
+      return list is list && list.size() <= 20
+        && isValidStringItem(list, 0, minLen, maxLen)
+        && isValidStringItem(list, 1, minLen, maxLen)
+        && isValidStringItem(list, 2, minLen, maxLen)
+        && isValidStringItem(list, 3, minLen, maxLen)
+        && isValidStringItem(list, 4, minLen, maxLen)
+        && isValidStringItem(list, 5, minLen, maxLen)
+        && isValidStringItem(list, 6, minLen, maxLen)
+        && isValidStringItem(list, 7, minLen, maxLen)
+        && isValidStringItem(list, 8, minLen, maxLen)
+        && isValidStringItem(list, 9, minLen, maxLen)
+        && isValidStringItem(list, 10, minLen, maxLen)
+        && isValidStringItem(list, 11, minLen, maxLen)
+        && isValidStringItem(list, 12, minLen, maxLen)
+        && isValidStringItem(list, 13, minLen, maxLen)
+        && isValidStringItem(list, 14, minLen, maxLen)
+        && isValidStringItem(list, 15, minLen, maxLen)
+        && isValidStringItem(list, 16, minLen, maxLen)
+        && isValidStringItem(list, 17, minLen, maxLen)
+        && isValidStringItem(list, 18, minLen, maxLen)
+        && isValidStringItem(list, 19, minLen, maxLen);
+    }
+
+    function isValidUrlItem(list, idx) {
+      return list.size() <= idx || isValidUrl(list[idx]);
+    }
+
+    function isValidUrlList15(list) {
+      return list is list && list.size() <= 15
+        && isValidUrlItem(list, 0)
+        && isValidUrlItem(list, 1)
+        && isValidUrlItem(list, 2)
+        && isValidUrlItem(list, 3)
+        && isValidUrlItem(list, 4)
+        && isValidUrlItem(list, 5)
+        && isValidUrlItem(list, 6)
+        && isValidUrlItem(list, 7)
+        && isValidUrlItem(list, 8)
+        && isValidUrlItem(list, 9)
+        && isValidUrlItem(list, 10)
+        && isValidUrlItem(list, 11)
+        && isValidUrlItem(list, 12)
+        && isValidUrlItem(list, 13)
+        && isValidUrlItem(list, 14);
+    }
+
+    function isValidSocialLink(mapData, key) {
+      return !(key in mapData)
+        || mapData[key] == null
+        || mapData[key] == ''
+        || isValidUrl(mapData[key]);
+    }
+
+    function isValidSocialLinks(mapData) {
+      return mapData is map
+        && mapData.keys().hasOnly([
+          'instagram', 'facebook', 'telegram', 'discord', 'whatsapp',
+          'email', 'github', 'linkedin', 'twitter', 'youtube', 'website'
+        ])
+        && isValidSocialLink(mapData, 'instagram')
+        && isValidSocialLink(mapData, 'facebook')
+        && isValidSocialLink(mapData, 'telegram')
+        && isValidSocialLink(mapData, 'discord')
+        && (
+          !('whatsapp' in mapData)
+          || mapData.whatsapp == null
+          || mapData.whatsapp == ''
+          || isValidPhone(mapData.whatsapp)
+          || isValidUrl(mapData.whatsapp)
+        )
+        && (
+          !('email' in mapData)
+          || mapData.email == null
+          || mapData.email == ''
+          || isValidEmail(mapData.email)
+        )
+        && isValidSocialLink(mapData, 'github')
+        && isValidSocialLink(mapData, 'linkedin')
+        && isValidSocialLink(mapData, 'twitter')
+        && isValidSocialLink(mapData, 'youtube')
+        && isValidSocialLink(mapData, 'website');
+    }
+
+    function isValidStatItem(list, idx) {
+      return list.size() <= idx
+        || (
+          list[idx] is map
+          && list[idx].keys().hasOnly(['label', 'value', 'suffix'])
+          && list[idx].keys().hasAll(['label', 'value'])
+          && isValidString(list[idx].label, 1, 60)
+          && (
+            (list[idx].value is string && list[idx].value.size() >= 1 && list[idx].value.size() <= 30)
+            || (list[idx].value is number && list[idx].value >= 0 && list[idx].value <= 1000000000)
+          )
+          && isValidNullableString(list[idx], 'suffix', 0, 10)
+        );
+    }
+
+    function isValidStatsList(list) {
+      return list is list && list.size() <= 8
+        && isValidStatItem(list, 0)
+        && isValidStatItem(list, 1)
+        && isValidStatItem(list, 2)
+        && isValidStatItem(list, 3)
+        && isValidStatItem(list, 4)
+        && isValidStatItem(list, 5)
+        && isValidStatItem(list, 6)
+        && isValidStatItem(list, 7);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, uid) {
+      return hasNoPasswordFields(data)
+        && hasOnlyAllowedFields(data, [
+          'uid', 'fullName', 'email', 'whatsappNumber', 'whatsappConsent',
+          'acceptedTerms', 'role', 'disabled', 'emailVerified',
+          'welcomeNotificationStatus', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'uid', 'fullName', 'email', 'whatsappConsent', 'acceptedTerms',
+          'role', 'disabled', 'emailVerified', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == uid
+        && isValidString(data.fullName, 2, 100)
+        && isValidEmail(data.email)
+        && isValidOptionalPhone(data, 'whatsappNumber')
+        && data.whatsappConsent is bool
+        && data.acceptedTerms is bool
+        && data.role == 'user'
+        && data.disabled is bool
+        && data.emailVerified is bool
+        && (
+          !('welcomeNotificationStatus' in data)
+          || data.welcomeNotificationStatus in ['pending', 'sent', 'skipped', 'failed']
+        )
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProject(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'description', 'category', 'technologies', 'imageUrls',
+          'videoUrl', 'liveUrl', 'repoUrl', 'featured', 'published',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'title', 'description', 'category', 'technologies', 'imageUrls',
+          'featured', 'published', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 2, 150)
+        && isValidString(data.description, 10, 5000)
+        && isValidString(data.category, 2, 80)
+        && isValidStringList20(data.technologies, 1, 60)
+        && isValidUrlList15(data.imageUrls)
+        && isValidOptionalUrl(data, 'videoUrl')
+        && isValidOptionalUrl(data, 'liveUrl')
+        && isValidOptionalUrl(data, 'repoUrl')
+        && data.featured is bool
+        && data.published is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProduct(data) {
+      return hasOnlyAllowedFields(data, [
+          'name', 'description', 'status', 'slug', 'tagline', 'category',
+          'features', 'icon', 'iconName', 'accentColor', 'logoUrl', 'imageUrl',
+          'liveUrl', 'order', 'featured', 'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'name', 'description', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 100)
+        && isValidString(data.description, 5, 2000)
+        && data.status in ['Live', 'Development', 'Coming Soon']
+        && isValidOptionalString(data, 'slug', 1, 80)
+        && isValidOptionalString(data, 'tagline', 0, 200)
+        && isValidOptionalString(data, 'category', 0, 80)
+        && (!('features' in data) || isValidStringList15(data.features, 1, 120))
+        && isValidOptionalString(data, 'icon', 0, 60)
+        && isValidOptionalString(data, 'iconName', 0, 60)
+        && (!('accentColor' in data) || data.accentColor in ['blue', 'lavender', 'mint', 'navy'])
+        && isValidOptionalUrl(data, 'logoUrl')
+        && isValidOptionalUrl(data, 'imageUrl')
+        && isValidOptionalUrl(data, 'liveUrl')
+        && isValidOrder(data)
+        && (!('featured' in data) || data.featured is bool)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidService(data) {
+      return hasOnlyAllowedFields(data, [
+          'title', 'description', 'slug', 'shortDescription', 'category',
+          'icon', 'iconName', 'features', 'deliverables', 'order', 'published',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'title', 'description', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.title, 2, 120)
+        && isValidString(data.description, 5, 3000)
+        && isValidOptionalString(data, 'slug', 1, 80)
+        && isValidOptionalString(data, 'shortDescription', 0, 300)
+        && isValidOptionalString(data, 'category', 0, 80)
+        && isValidOptionalString(data, 'icon', 0, 60)
+        && isValidOptionalString(data, 'iconName', 0, 60)
+        && (!('features' in data) || isValidStringList15(data.features, 1, 150))
+        && (!('deliverables' in data) || isValidStringList15(data.deliverables, 1, 150))
+        && isValidOrder(data)
+        && (!('published' in data) || data.published is bool)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTestimonial(data) {
+      return hasOnlyAllowedFields(data, [
+          'authorName', 'authorRole', 'name', 'role', 'company', 'quote',
+          'rating', 'avatarUrl', 'projectTitle', 'published', 'order',
+          'createdAt', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['quote', 'published', 'createdAt', 'updatedAt'])
+        && (
+          ('authorName' in data && isValidString(data.authorName, 2, 100))
+          || ('name' in data && isValidString(data.name, 2, 100))
+        )
+        && isValidOptionalString(data, 'authorName', 2, 100)
+        && isValidOptionalString(data, 'name', 2, 100)
+        && isValidOptionalString(data, 'authorRole', 0, 100)
+        && isValidOptionalString(data, 'role', 0, 100)
+        && isValidOptionalString(data, 'company', 0, 100)
+        && isValidString(data.quote, 5, 1500)
+        && data.published is bool
+        && (!('rating' in data) || (data.rating is int && data.rating >= 1 && data.rating <= 5))
+        && isValidOptionalUrl(data, 'avatarUrl')
+        && isValidOptionalString(data, 'projectTitle', 0, 120)
+        && isValidOrder(data)
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEnquiryBase(data, allowAdminNotes) {
+      let allowedKeys = allowAdminNotes
+        ? ['name', 'email', 'company', 'whatsappNumber', 'service', 'type', 'message', 'status', 'userId', 'adminNotes', 'createdAt', 'updatedAt']
+        : ['name', 'email', 'company', 'whatsappNumber', 'service', 'type', 'message', 'status', 'userId', 'createdAt', 'updatedAt'];
+      return hasNoPasswordFields(data)
+        && hasOnlyAllowedFields(data, allowedKeys)
+        && hasRequiredFields(data, [
+          'name', 'email', 'service', 'type', 'message', 'status',
+          'userId', 'createdAt', 'updatedAt'
+        ])
+        && isValidString(data.name, 2, 100)
+        && isValidEmail(data.email)
+        && isValidNullableString(data, 'company', 0, 120)
+        && isValidOptionalPhone(data, 'whatsappNumber')
+        && isValidString(data.service, 1, 120)
+        && data.type in ['contact', 'project']
+        && isValidString(data.message, 10, 3000)
+        && data.status in ['pending', 'contacted', 'completed']
+        && (data.userId == null || isValidString(data.userId, 1, 128))
+        && (!allowAdminNotes || isValidNullableString(data, 'adminNotes', 0, 2000))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSiteSettings(data) {
+      return hasNoSecretFields(data)
+        && hasOnlyAllowedFields(data, [
+          'companyName', 'siteName', 'tagline', 'founderName', 'businessEmail',
+          'locationLine1', 'locationLine2', 'heroHeadline', 'heroTitle',
+          'heroSubtitle', 'heroDescription', 'heroBackgroundUrl', 'heroImageUrl',
+          'heroCtaPrimary', 'heroCtaSecondary', 'introHeading', 'introBody',
+          'aboutTitle', 'aboutDescription', 'mission', 'vision', 'visionStatement',
+          'contactEmail', 'contactPhone', 'whatsappNumber', 'address',
+          'socialLinks', 'stats', 'footerDescription', 'footerText',
+          'seoTitle', 'seoDescription', 'maintenanceMode', 'updatedAt'
+        ])
+        && hasRequiredFields(data, ['updatedAt'])
+        && isValidOptionalString(data, 'companyName', 1, 100)
+        && isValidOptionalString(data, 'siteName', 1, 100)
+        && isValidOptionalString(data, 'tagline', 0, 200)
+        && isValidOptionalString(data, 'founderName', 0, 100)
+        && (!('businessEmail' in data) || data.businessEmail == null || data.businessEmail == '' || isValidEmail(data.businessEmail))
+        && isValidOptionalString(data, 'locationLine1', 0, 200)
+        && isValidOptionalString(data, 'locationLine2', 0, 200)
+        && isValidOptionalString(data, 'heroHeadline', 0, 160)
+        && isValidOptionalString(data, 'heroTitle', 0, 160)
+        && isValidOptionalString(data, 'heroSubtitle', 0, 240)
+        && isValidOptionalString(data, 'heroDescription', 0, 1000)
+        && isValidOptionalUrl(data, 'heroBackgroundUrl')
+        && isValidOptionalUrl(data, 'heroImageUrl')
+        && isValidOptionalString(data, 'heroCtaPrimary', 0, 60)
+        && isValidOptionalString(data, 'heroCtaSecondary', 0, 60)
+        && isValidOptionalString(data, 'introHeading', 0, 160)
+        && isValidOptionalString(data, 'introBody', 0, 3000)
+        && isValidOptionalString(data, 'aboutTitle', 0, 160)
+        && isValidOptionalString(data, 'aboutDescription', 0, 3000)
+        && isValidOptionalString(data, 'mission', 0, 1000)
+        && isValidOptionalString(data, 'vision', 0, 1000)
+        && isValidOptionalString(data, 'visionStatement', 0, 1000)
+        && (!('contactEmail' in data) || data.contactEmail == null || data.contactEmail == '' || isValidEmail(data.contactEmail))
+        && isValidOptionalPhone(data, 'contactPhone')
+        && isValidOptionalPhone(data, 'whatsappNumber')
+        && isValidOptionalString(data, 'address', 0, 400)
+        && (!('socialLinks' in data) || isValidSocialLinks(data.socialLinks))
+        && (!('stats' in data) || isValidStatsList(data.stats))
+        && isValidOptionalString(data, 'footerDescription', 0, 500)
+        && isValidOptionalString(data, 'footerText', 0, 300)
+        && isValidOptionalString(data, 'seoTitle', 0, 120)
+        && isValidOptionalString(data, 'seoDescription', 0, 320)
+        && (!('maintenanceMode' in data) || data.maintenanceMode is bool)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotificationSettings(data) {
+      return hasNoSecretFields(data)
+        && hasOnlyAllowedFields(data, [
+          'whatsappEnabled', 'provider', 'templateName', 'templateLanguage',
+          'welcomeMessagePreview', 'defaultWebsiteUrl', 'updatedAt'
+        ])
+        && hasRequiredFields(data, [
+          'whatsappEnabled', 'provider', 'templateName', 'templateLanguage',
+          'updatedAt'
+        ])
+        && data.whatsappEnabled is bool
+        && isValidString(data.provider, 1, 60)
+        && isValidString(data.templateName, 0, 100)
+        && isValidString(data.templateLanguage, 2, 20)
+        && isValidOptionalString(data, 'welcomeMessagePreview', 0, 1000)
+        && isValidOptionalUrl(data, 'defaultWebsiteUrl')
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return hasNoSecretFields(data)
+        && hasOnlyAllowedFields(data, [
+          'action', 'entityType', 'entityId', 'actorUid', 'actorEmail',
+          'summary', 'metadata', 'createdAt'
+        ])
+        && hasRequiredFields(data, ['action', 'entityType', 'actorUid', 'createdAt'])
+        && isValidString(data.action, 2, 80)
+        && isValidString(data.entityType, 2, 60)
+        && isValidNullableString(data, 'entityId', 0, 128)
+        && isValidString(data.actorUid, 1, 128)
+        && data.actorUid == request.auth.uid
+        && (
+          !('actorEmail' in data)
+          || data.actorEmail == null
+          || (
+            isValidEmail(data.actorEmail)
+            && ('email' in request.auth.token && data.actorEmail == request.auth.token.email)
+          )
+        )
+        && isValidOptionalString(data, 'summary', 0, 500)
+        && (!('metadata' in data) || (data.metadata is map && data.metadata.size() <= 10))
+        && isValidRecentTimestamp(data.createdAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Admin roles: server-managed allowlist (Admin SDK / Firebase Console only)
+    match /admin_roles/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // User profiles: strict PII protection, no self-escalation, no passwords
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+
+      allow create: if isOwner(uid)
+        && ('email' in request.auth.token && request.resource.data.email == request.auth.token.email)
+        && request.resource.data.role == 'user'
+        && request.resource.data.disabled == false
+        && request.resource.data.acceptedTerms == true
+        && (
+          !('welcomeNotificationStatus' in request.resource.data)
+          || request.resource.data.welcomeNotificationStatus in ['pending', 'skipped']
+        )
+        && isValidRecentTimestamp(request.resource.data.createdAt)
+        && isValidRecentTimestamp(request.resource.data.updatedAt)
+        && isValidUser(request.resource.data, uid);
+
+      allow update: if isValidUser(request.resource.data, uid)
+        && (
+          // Active owner can update safe profile fields only
+          (
+            isOwner(uid)
+            && resource.data.disabled == false
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'fullName', 'whatsappNumber', 'whatsappConsent', 'emailVerified', 'updatedAt'
+            ])
+            && areImmutableFieldsUnchanged([
+              'uid', 'email', 'role', 'disabled', 'acceptedTerms',
+              'welcomeNotificationStatus', 'createdAt'
+            ])
+            && isValidRecentTimestamp(request.resource.data.updatedAt)
+          )
+          // Admin can suspend/restore accounts only (never alter profile PII or passwords)
+          || (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'disabled', 'updatedAt'
+            ])
+            && areImmutableFieldsUnchanged([
+              'uid', 'fullName', 'email', 'whatsappNumber', 'whatsappConsent',
+              'acceptedTerms', 'role', 'emailVerified', 'welcomeNotificationStatus',
+              'createdAt'
+            ])
+            && isValidTimestamp(request.resource.data.updatedAt)
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Portfolio projects: public read for published only; admin full access
+    match /projects/{projectId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidProject(request.resource.data);
+      allow update: if isAdmin()
+        && isValidProject(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // RIKZEN own products showcase: public read; admin write
+    match /products/{productId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidProduct(request.resource.data);
+      allow update: if isAdmin()
+        && isValidProduct(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Services showcase: public read; admin write
+    match /services/{serviceId} {
+      allow read: if true;
+      allow create: if isAdmin() && isValidService(request.resource.data);
+      allow update: if isAdmin()
+        && isValidService(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Client testimonials: public read for published only; admin full access
+    match /testimonials/{testimonialId} {
+      allow read: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin() && isValidTestimonial(request.resource.data);
+      allow update: if isAdmin()
+        && isValidTestimonial(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isAdmin();
+    }
+
+    // Contact & project enquiries: public or signed-in create; owner/admin read; admin manage
+    match /enquiries/{enquiryId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+
+      allow create: if isValidEnquiryBase(request.resource.data, false)
+        && request.resource.data.status == 'pending'
+        && (
+          (isAuthenticated() && request.resource.data.userId == request.auth.uid)
+          || (!isAuthenticated() && request.resource.data.userId == null)
+        )
+        && isValidRecentTimestamp(request.resource.data.createdAt)
+        && isValidRecentTimestamp(request.resource.data.updatedAt);
+
+      allow update: if isAdmin()
+        && isValidEnquiryBase(request.resource.data, true)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'adminNotes', 'updatedAt'
+        ])
+        && areImmutableFieldsUnchanged([
+          'name', 'email', 'company', 'whatsappNumber', 'service',
+          'type', 'message', 'userId', 'createdAt'
+        ])
+        && isValidTimestamp(request.resource.data.updatedAt);
+
+      allow delete: if isAdmin();
+    }
+
+    // WhatsApp welcome notification logs: server/Cloud Functions write only
+    match /notifications/{notificationId} {
+      allow read: if isAdmin()
+        || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
+    }
+
+    // Public site CMS settings (no secrets allowed)
+    match /settings/site {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidSiteSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Non-secret WhatsApp notification flags (admin only, strictly no secrets/tokens)
+    match /settings/notifications {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidNotificationSettings(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Any other settings document: admin read only, client writes denied
+    // Explicit docId guard prevents OR-bypassing validators on `site` / `notifications`.
+    match /settings/{docId} {
+      allow read: if isAdmin() && docId != 'site' && docId != 'notifications';
+      allow write: if false;
+    }
+
+    // Immutable admin audit trail
+    match /activity_logs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && isValidActivityLog(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

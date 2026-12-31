@@ -1,0 +1,56 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Server-side admin check: requires verified email matching authorized admin
+    // AND either custom claim `admin == true` or an active admin_roles doc in Firestore.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'godrikuop@gmail.com'
+        && (
+          request.auth.token.admin == true
+          || firestore.exists(/databases/(default)/documents/admin_roles/$(request.auth.uid))
+        );
+    }
+
+    function isValidImage() {
+      return request.resource != null
+        && request.resource.size <= 10 * 1024 * 1024 // 10 MB max
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|avif|gif)');
+    }
+
+    function isValidVideo() {
+      return request.resource != null
+        && request.resource.size <= 50 * 1024 * 1024 // 50 MB max
+        && request.resource.contentType.matches('video/(mp4|webm)');
+    }
+
+    // Portfolio project images (public read, admin-only write)
+    match /projects/images/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    // Portfolio project videos (public read, admin-only write)
+    match /projects/videos/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidVideo();
+      allow delete: if isAdmin();
+    }
+
+    // Site CMS assets (hero background, branding images)
+    match /site/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
